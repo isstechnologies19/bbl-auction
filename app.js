@@ -900,7 +900,9 @@ io.on("connection", function (socket) {
     if (!ts) return socket.emit("bidError", "Please log in to your team first")
     if (auction.status !== "running" || !auction.player) return socket.emit("bidError", "Bidding is closed right now")
     const amount = parseInt(data && data.amount, 10)
-    if (CONFIG.BID_STEPS.indexOf(amount) === -1) return socket.emit("bidError", "Invalid bid amount")
+    const isBase = amount === 0   // 0 = bid exactly the base price
+    if (!isBase && CONFIG.BID_STEPS.indexOf(amount) === -1) return socket.emit("bidError", "Invalid bid amount")
+    if (isBase && auction.bidTeam) return socket.emit("bidError", "Someone already opened the bidding")
     if (auction.bidTeam === teamId) return socket.emit("bidError", "You already have the highest bid")
     if (ts.players.length >= CONFIG.MAX_PLAYERS) return socket.emit("bidError", "Squad full — max " + CONFIG.MAX_PLAYERS + " players")
     if (CONFIG.MAX_OVERSEAS > 0 && auction.player.nationality === "Overseas" && ts.overseas >= CONFIG.MAX_OVERSEAS) return socket.emit("bidError", "Overseas limit reached (" + CONFIG.MAX_OVERSEAS + ")")
