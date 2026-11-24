@@ -1,0 +1,74 @@
+// ════════════════════════════════════════════════════════════════
+//  BBL 2026-27 FRIENDS AUCTION — SETTINGS
+// ════════════════════════════════════════════════════════════════
+const CR = 10000000 // 1 Crore
+const L = 100000    // 1 Lakh
+
+function pass(id, fallback) { return process.env["PASS_" + id.toUpperCase()] || fallback }
+
+module.exports = {
+  TITLE: "BBL 2026-27",
+  SUBTITLE: "Big Bash League • Friendly Auction",
+
+  ADMIN_PASSWORD: process.env.ADMIN_PASSWORD || "change-me",
+
+  // ── Auction rules ──
+  TEAM_PURSE: 100 * CR,
+  MIN_PLAYERS: 10,
+  MAX_PLAYERS: 15,
+  MAX_OVERSEAS: 0,                          // 0 = no limit
+  DEFAULT_BASE_PRICE: 20 * L,               // used when "Base price" is empty in the sheet
+  BID_STEPS: [10 * L, 20 * L, 50 * L, 1 * CR],
+  TIMER_SECONDS: 10,
+  BID_TIMER_SECONDS: 10,
+
+  // ── PLAYER POOL: loaded automatically from your Google Sheet ──
+  // Sheet must be shared "Anyone with the link can view".
+  // Columns (row 1 = header): Player Name | Role | Team | Base price   (optional: Country)
+  // Base price: a number means Lakhs (50 = ₹50 L). You can also type "1.5 Cr".
+  PLAYERS: {
+    SOURCE: "sheet",                        // "sheet" = read the sheet directly, "script" = ask the Apps Script
+    SHEET_ID: process.env.PLAYERS_SHEET_ID || "1qnBVVTMTe4dwI2Ijo8JUTlLy-25zG_QdycdTJkJb36k",
+    GID: process.env.PLAYERS_GID || "2034327622"
+  },
+  UNKNOWN_ROLE_SET: "All-Rounders",         // where players with role "Unknown" go
+
+  // ── Fantasy points (optional, connect later) ──
+  POINTS: {
+    SHEET_ID: process.env.POINTS_SHEET_ID || "",
+    GID: process.env.POINTS_GID || "",
+    NAME_COL: 1,
+    POINTS_COL: 20,
+    CACHE_SECONDS: 60
+  },
+
+  // Apps Script web-app URL (ends in /exec) — writes sales back to the sheet
+  APPS_SCRIPT_URL: process.env.APPS_SCRIPT_URL || "https://script.google.com/macros/s/AKfycbxxKVFn4EHlufZZaUd3v57chzatgq1Q1_Vz0mDQAAWAikpSMmHNCvaNzG5ra7iKsGJb/exec",
+  SCRIPT_TOKEN: process.env.SCRIPT_TOKEN || "bbl-secret-change-me",   // must match TOKEN in the script
+
+  // ── Your friends' franchises ──
+  teams: {
+    team1:  { name: "Aunty Aaratam Uncle Poooratam", short: "T1",  color: "#3B82F6", password: pass("team1",  "team1") },
+    team2:  { name: "Knight Riders",     short: "T2",  color: "#EF4444", password: pass("team2",  "team2") },
+    team3:  { name: "11 Mates",          short: "T3",  color: "#F59E0B", password: pass("team3",  "team3") },
+    team4:  { name: "Relangi Mavayya",   short: "T4",  color: "#10B981", password: pass("team4",  "team4") },
+    team5:  { name: "11 Beasts",         short: "T5",  color: "#8B5CF6", password: pass("team5",  "team5") },
+    team6:  { name: "Vattakay Warriors", short: "T6",  color: "#F97316", password: pass("team6",  "team6") },
+    team7:  { name: "Sai Ba",            short: "T7",  color: "#EC4899", password: pass("team7",  "team7") },
+    team8:  { name: "Team 8",            short: "T8",  color: "#14B8A6", password: pass("team8",  "team8") },
+    team9:  { name: "Team 9",            short: "T9",  color: "#06B6D4", password: pass("team9",  "team9") },
+    team10: { name: "Team 10",           short: "T10", color: "#84CC16", password: pass("team10", "team10") }
+  },
+
+  // ── The 8 BBL clubs ──
+  clubs: {
+    ADS: { name: "Adelaide Strikers",   short: "ADS", color: "#00A3E0" },
+    BRH: { name: "Brisbane Heat",       short: "BRH", color: "#00B5AD" },
+    HBH: { name: "Hobart Hurricanes",   short: "HBH", color: "#8E44C9" },
+    MLR: { name: "Melbourne Renegades", short: "MLR", color: "#E4002B" },
+    MLS: { name: "Melbourne Stars",     short: "MLS", color: "#00A651" },
+    PRS: { name: "Perth Scorchers",     short: "PRS", color: "#F58220" },
+    SYS: { name: "Sydney Sixers",       short: "SYS", color: "#E5007E" },
+    SYT: { name: "Sydney Thunder",      short: "SYT", color: "#9BCB3B" }
+  }
+}
