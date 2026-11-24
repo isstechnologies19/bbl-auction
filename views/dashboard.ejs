@@ -139,7 +139,8 @@ var running = false, myPurse = CFG.purse, curBid = 0, timerMax = CFG.timer
 var myCount = 0, myOS = 0, curPlayer = null, leader = null, hideT = null
 
 var bb = $("bidButtons")
-bb.innerHTML = CFG.bidSteps.map(function(s){
+bb.innerHTML = '<button class="bid-btn bid-base" data-amt="0" disabled>BID BASE PRICE<span class="sub" id="baseSub">—</span></button>' +
+CFG.bidSteps.map(function(s){
   return '<button class="bid-btn" data-amt="' + s + '" disabled>+' + fmt(s).replace("₹", "") +
          '<span class="sub">₹' + s.toLocaleString("en-IN") + '</span></button>'
 }).join("")
@@ -156,7 +157,6 @@ function setStatus(s){
   el.textContent = map[s] || String(s).toUpperCase()
   el.className = "status-pill s-" + s
 }
-
 function refreshButtons(){
   var reason = ""
   if (!running) reason = "Bidding opens when the auctioneer starts the timer"
@@ -164,10 +164,18 @@ function refreshButtons(){
   else if (myCount >= CFG.maxPlayers) reason = "Squad full (" + CFG.maxPlayers + " players)"
   else if (CFG.maxOverseas > 0 && curPlayer && curPlayer.nationality === "Overseas" && myOS >= CFG.maxOverseas) reason = "Overseas limit reached (" + CFG.maxOverseas + ")"
   document.querySelectorAll(".bid-btn").forEach(function(b){
-    b.disabled = !!reason || myPurse < curBid + (+b.dataset.amt)
+    var amt = +b.dataset.amt
+    if (amt === 0) {
+      b.disabled = !!reason || !!leader || myPurse < curBid
+      var s = $("baseSub")
+      if (s) s.textContent = leader ? "opening bid only" : "at " + fmt(curBid)
+    } else {
+      b.disabled = !!reason || myPurse < curBid + amt
+    }
   })
   $("bidHint").textContent = reason
 }
+
 
 function hideResult(){ $("resultOv").classList.remove("show") }
 function showResult(r){
