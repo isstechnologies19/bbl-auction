@@ -10,7 +10,7 @@ module.exports = {
   TITLE: "BBL 2026-27",
   SUBTITLE: "Big Bash League • Friendly Auction",
 
-  ADMIN_PASSWORD: process.env.ADMIN_PASSWORD || "change-me",
+  ADMIN_PASSWORD: process.env.ADMIN_PASSWORD || "Strix",
 
   // ── Auction rules ──
   TEAM_PURSE: 100 * CR,
