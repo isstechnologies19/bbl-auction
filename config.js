@@ -14,8 +14,8 @@ module.exports = {
 
   // ── Auction rules ──
   TEAM_PURSE: 100 * CR,
-  MIN_PLAYERS: 10,
-  MAX_PLAYERS: 15,
+  MIN_PLAYERS: 12,
+  MAX_PLAYERS: 18,
   MAX_OVERSEAS: 0,                          // 0 = no limit
   DEFAULT_BASE_PRICE: 20 * L,               // used when "Base price" is empty in the sheet
   BID_STEPS: [10 * L, 20 * L, 50 * L, 1 * CR],
@@ -54,10 +54,7 @@ module.exports = {
     team4:  { name: "Relangi Mavayya",   short: "T4",  color: "#10B981", password: pass("team4",  "team4") },
     team5:  { name: "11 Beasts",         short: "T5",  color: "#8B5CF6", password: pass("team5",  "team5") },
     team6:  { name: "Vattakay Warriors", short: "T6",  color: "#F97316", password: pass("team6",  "team6") },
-    team7:  { name: "Sai Ba",            short: "T7",  color: "#EC4899", password: pass("team7",  "team7") },
-    team8:  { name: "Team 8",            short: "T8",  color: "#14B8A6", password: pass("team8",  "team8") },
-    team9:  { name: "Team 9",            short: "T9",  color: "#06B6D4", password: pass("team9",  "team9") },
-    team10: { name: "Team 10",           short: "T10", color: "#84CC16", password: pass("team10", "team10") }
+    team7:  { name: "Sai Ba",            short: "T7",  color: "#EC4899", password: pass("team7",  "team7") }
   },
 
   // ── The 8 BBL clubs ──
