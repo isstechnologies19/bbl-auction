@@ -27,6 +27,7 @@
 var MY_ID = <%- JSON.stringify(teamId) %>
 var mine = <%- JSON.stringify(myState) %>
 var points = {}
+var CAP = <%- JSON.stringify(captains[teamId] || null) %>
 
 function render(){
   var ps = mine.players || []
@@ -34,7 +35,7 @@ function render(){
   $("statOS").textContent = mine.overseas || 0
   $("statPurse").textContent = fmt(mine.purse)
   $("statPts").textContent = Object.keys(points).length ? sumPoints(ps, points).toFixed(1) : "—"
-  $("squadTbl").innerHTML = renderSquadTable(ps, points)
+  $("squadTbl").innerHTML = renderSquadTable(ps, points, CAP)
 }
 function loadPoints(){ fetchPoints().then(function(p){ points = p; render() }) }
 
