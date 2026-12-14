@@ -1,4 +1,4 @@
-# WBBL 2026-27 Friends Auction
+# BBL 2026-27 Friends Auction
 
 Live player auction for 10 friend franchises using the 109-player WBBL|12 pool.
 
