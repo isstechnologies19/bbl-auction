@@ -45,15 +45,27 @@ function fetchPoints() {
     .then(function (d) { return d.points || {} }).catch(function () { return {} })
 }
 
+// Points for one squad player: exact name + club first (two players can share a name), then name only
+function playerPts(p, points) {
+  var k = String(p.name).toLowerCase().trim()
+  var v = points[k + "|" + (p.club || "")]
+  return typeof v === "number" ? v : points[k]
+}
+
 function sumPoints(players, points) {
   return (players || []).reduce(function (s, p) {
-    var v = points[String(p.name).toLowerCase().trim()]
+    var v = playerPts(p, points)
     return s + (typeof v === "number" ? v : 0)
   }, 0)
 }
 
-// Squad table grouped by WBBL club (used by My Squad and All Teams)
-function renderSquadTable(players, points) {
+function isCaptain(p, cap) {
+  return !!cap && String(cap.player).toLowerCase().trim() === String(p.name).toLowerCase().trim() && (!cap.club || !p.club || cap.club === p.club)
+}
+
+// Squad table grouped by BBL club (used by My Squad and All Teams).
+// cap = the team's current captain { player, club } or null
+function renderSquadTable(players, points, cap) {
   players = players || []
   if (!players.length) return '<div class="empty">No players bought yet</div>'
   var sorted = players.slice().sort(function (a, b) {
@@ -69,11 +81,12 @@ function renderSquadTable(players, points) {
       html += '<div class="group-header" style="--cc:' + (c ? c.color : "#a78bfa") + '">' + clubBadge(p.club) + " " + esc(c ? c.name : (p.club || "No club")) + '</div>'
       last = p.club
     }
-    var pts = points[String(p.name).toLowerCase().trim()]
+    var pts = playerPts(p, points)
     var has = typeof pts === "number"
+    var capBadge = isCaptain(p, cap) ? ' <span class="tag" style="background:rgba(251,191,36,.18);color:#fbbf24;border:1px solid rgba(251,191,36,.4)" title="Captain: earns 1.5x in counted matches">C</span>' : ""
     html += '<div class="tbl-row">' +
       '<div class="num">' + (i + 1) + '</div>' +
-      '<div><div class="pname">' + esc(p.name) + '</div><div class="psub">' + natTag(p) + '</div></div>' +
+      '<div><div class="pname">' + esc(p.name) + capBadge + '</div><div class="psub">' + natTag(p) + '</div></div>' +
       '<div>' + roleTag(p.role) + '</div>' +
       '<div class="hide-m money">' + fmt(p.soldFor) + '</div>' +
       '<div class="r pts ' + (has ? (pts > 0 ? "pos" : pts < 0 ? "neg" : "") : "") + '">' + (has ? pts.toFixed(1) : "—") + '</div>' +
