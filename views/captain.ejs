@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<title>Captain | <%= team.name %></title>
+<%- include('partials/head') %>
+<style>
+.player-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px;margin:12px 0 4px}
+.player-option{text-align:left;background:var(--panel2);border:2px solid var(--border);border-radius:10px;padding:10px 12px;color:var(--text);cursor:pointer;transition:all .15s}
+.player-option:hover{border-color:var(--c)}
+.player-option.selected{border-color:#fbbf24;background:rgba(251,191,36,.12)}
+.player-option[disabled]{opacity:.45;cursor:not-allowed}
+.pn{font-size:13px;font-weight:700;margin-bottom:4px}
+.pr{font-size:11px;color:var(--dim);display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.status{border-radius:12px;padding:14px;font-size:13px}
+.st-open{background:rgba(251,191,36,.1);border:1px solid rgba(251,191,36,.35);color:#fcd34d}
+.st-closed{background:rgba(255,255,255,.03);border:1px solid var(--border);color:var(--dim)}
+.status-title{font-family:'Rajdhani',sans-serif;font-size:17px;font-weight:700;letter-spacing:2px;margin:4px 0}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.chip{font-size:12px;padding:5px 10px;border-radius:20px;border:1px solid var(--border);color:var(--dim)}
+.chip.done{border-color:rgba(16,185,129,.5);color:#6ee7b7}
+.wk{border-top:1px solid var(--border);padding:10px 0;font-size:13px}
+.wk b{font-family:'Rajdhani',sans-serif;letter-spacing:1px}
+.wk .row{display:flex;justify-content:space-between;gap:10px;padding:2px 0;color:var(--dim)}
+.wk .row span:last-child{color:var(--text);text-align:right}
+.rules li{font-size:13px;color:var(--dim);margin:8px 0 8px 18px;line-height:1.5}
+</style>
+</head>
+<body style="--c:<%= team.color %>">
+<%- include('partials/nav', { active: 'captain' }) %>
+<main class="page" style="max-width:760px">
+  <section class="panel" style="margin-bottom:14px">
+    <div class="label">Weekly captain</div>
+    <div class="h-title" style="margin-bottom:10px">⭐ Pick your captain</div>
+    <div id="statusBox"><div class="empty">Loading…</div></div>
+    <div id="pickArea"></div>
+    <div class="chips" id="chips"></div>
+  </section>
+
+  <section class="panel" style="margin-bottom:14px">
+    <div class="label">Previous weeks</div>
+    <div id="history"><div class="empty">Loading…</div></div>
+  </section>
+
+  <section class="panel">
+    <div class="label">How it works</div>
+    <ul class="rules">
+      <li>The auctioneer opens a captain window whenever he chooses. Every team then picks one player from its own squad.</li>
+      <li>Your captain earns 1.5x points (a 10 point match counts as 15) in matches that start after the auctioneer closes the window.</li>
+      <li>You can change your pick while the window is open. Other teams cannot see it until the window closes.</li>
+      <li>If you do not pick, your previous captain stays for the new week.</li>
+      <li>A captain cannot be traded while he is your current captain.</li>
+    </ul>
+  </section>
+</main>
+
+<script src="/socket.io/socket.io.js"></script>
+<script>
+var MY_ID = <%- JSON.stringify(teamId) %>
+var D = null
+
+function ckey(p){ return p.name + "|" + (p.club || "") }
+
+function render(){
+  if (!D) return
+  var cur = D.current ? '<div style="margin-top:8px">Your current captain: <b style="color:#fbbf24">' + esc(D.current.player) + '</b>' +
+    ' <span class="dim small">(week ' + D.current.week + (D.current.carried ? ', carried over' : '') + ')</span></div>'
+    : '<div class="dim small" style="margin-top:8px">You do not have a captain yet.</div>'
+
+  if (D.open) {
+    $("statusBox").innerHTML = '<div class="status st-open">⭐<div class="status-title">WINDOW OPEN: WEEK ' + D.week + '</div>' +
+      (D.myPick ? 'Your pick: <b>' + esc(D.myPick.player) + '</b>. You can change it until the window closes.' : 'Choose one player from your squad below.') + '</div>' + cur
+    var html = '<div class="player-grid">'
+    D.squad.forEach(function(p){
+      var sel = D.myPick && D.myPick.player === p.name && (!D.myPick.club || D.myPick.club === p.club)
+      html += '<button class="player-option' + (sel ? " selected" : "") + '" data-name="' + esc(p.name) + '" data-club="' + esc(p.club || "") + '">' +
+        '<div class="pn">' + (sel ? "⭐ " : "") + esc(p.name) + '</div><div class="pr">' + clubBadge(p.club) + roleTag(p.role) + '</div></button>'
+    })
+    $("pickArea").innerHTML = html + '</div>'
+  } else {
+    $("statusBox").innerHTML = '<div class="status st-closed">🔒<div class="status-title">WINDOW CLOSED</div>Waiting for the auctioneer to open the next captain window.</div>' + cur
+    $("pickArea").innerHTML = ""
+  }
+
+  $("chips").innerHTML = D.open ? Object.keys(TEAMS).map(function(id){
+    var done = D.submitted.indexOf(id) !== -1
+    return '<span class="chip' + (done ? " done" : "") + '">' + (done ? "✓ " : "… ") + esc(TEAMS[id].name) + '</span>'
+  }).join("") : ""
+
+  if (!D.history.length) { $("history").innerHTML = '<div class="empty">No captains have been locked in yet.</div>'; return }
+  $("history").innerHTML = D.history.map(function(w){
+    var rows = Object.keys(TEAMS).map(function(id){
+      var c = w.captains[id]
+      return '<div class="row"><span>' + esc(TEAMS[id].name) + (id === MY_ID ? " ★" : "") + '</span><span>' +
+        (c ? esc(c.player) + (c.carried ? ' <span class="dim small">(carried)</span>' : "") : '<span class="dim">no captain</span>') + '</span></div>'
+    }).join("")
+    return '<div class="wk"><b>WEEK ' + w.week + '</b> <span class="dim small">locked ' + new Date(w.lockedAt).toLocaleString() + '</span>' + rows + '</div>'
+  }).join("")
+}
+
+async function load(){
+  try { D = await fetch("/api/captain").then(function(r){ return r.json() }); render() }
+  catch (e) { $("statusBox").innerHTML = '<div class="empty">Could not load. Refresh the page.</div>' }
+}
+
+$("pickArea").addEventListener("click", async function(e){
+  var b = e.target.closest(".player-option")
+  if (!b) return
+  var r = await fetch("/captain/pick", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ playerName: b.dataset.name, club: b.dataset.club }) }).then(function(r){ return r.json() })
+  if (r.success) { showToast("⭐ " + r.player + " is your captain pick", "ok"); load() }
+  else showToast(r.error || "Could not save your pick", "err")
+})
+
+load()
+io().on("captainUpdate", load)
+</script>
+</body>
+</html>
