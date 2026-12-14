@@ -140,6 +140,7 @@
         <button class="btn b-next" id="btnCapOpen">⭐ OPEN WINDOW</button>
         <button class="btn b-start" id="btnCapClose">🔒 CLOSE &amp; LOCK</button>
         <button class="btn btn-sm" id="btnCapCancel">Cancel window</button>
+        <button class="btn btn-sm" id="btnCapUndo">↩ Undo last lock</button>
       </div>
       <div id="capTeams" style="display:flex;flex-direction:column;gap:6px;margin-top:12px"></div>
       <p class="dim small" style="margin-top:10px">Open the window whenever you like. Teams pick from their own squad and can change the pick until you close it. When you close it, the picks are locked, a team that did not pick keeps its previous captain, and the result is written to the Captains tab of the sheet.</p>
@@ -488,6 +489,7 @@ async function capLoad(){
     : 'Window closed' + (d.currentWeek ? ' · last locked: week ' + d.currentWeek : ' · no captains locked yet')
   $("btnCapOpen").disabled = d.open
   $("btnCapClose").disabled = !d.open
+  $("btnCapUndo").disabled = d.open || !d.currentWeek
   $("capTeams").innerHTML = d.teams.map(function(t){
     var pick = d.picks[t.id], cur = d.current[t.id]
     var opts = t.squad.map(function(p){
@@ -517,6 +519,10 @@ $("btnCapClose").onclick = async function(){
 $("btnCapCancel").onclick = async function(){
   if (!confirm("Discard this window and every pick made in it?")) return
   if (done(await post("/admin/captain/cancel"), "Window cancelled")) capLoad()
+}
+$("btnCapUndo").onclick = async function(){
+  if (!confirm("Undo the last captain lock? The window reopens with the same picks and the week is removed from the sheet. Cancel it to go back to the previous captains, or close it to lock again.")) return
+  if (done(await post("/admin/captain/revert"), "Lock undone, window is open again")) capLoad()
 }
 $("capTeams").addEventListener("click", async function(e){
   var b = e.target.closest(".capSet")
