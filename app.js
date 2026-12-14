@@ -65,6 +65,8 @@ app.use(function (req, res, next) {
   res.locals.clubs = clubs
   res.locals.publicTeams = publicTeams
   res.locals.fmt = fmt
+  res.locals.captainOpen = captain.open
+  res.locals.captains = currentCaptainInfo()
   next()
 })
 
@@ -84,11 +86,15 @@ function shuffle(arr) {
   return a
 }
 function key(name) { return String(name || "").toLowerCase().trim() }
-function findPoolPlayer(name) { const k = key(name); return POOL.find(function (p) { return key(p.name) === k }) || null }
-function findOwner(name) {
+// club is optional: pass it when two players share a name (the two Tom Rogers)
+function findPoolPlayer(name, club) {
+  const k = key(name)
+  return POOL.find(function (p) { return key(p.name) === k && (!club || p.club === club) }) || null
+}
+function findOwner(name, club) {
   const k = key(name)
   return Object.keys(teamState).find(function (id) {
-    return teamState[id].players.some(function (p) { return key(p.name) === k })
+    return teamState[id].players.some(function (p) { return key(p.name) === k && (!club || !p.club || p.club === club) })
   }) || null
 }
 function recount(ts) { ts.overseas = ts.players.filter(function (p) { return p.nationality === "Overseas" }).length }
@@ -108,6 +114,14 @@ let auction = blankAuction()
 let timer = 0
 let interval = null
 let appsScriptUrl = CONFIG.APPS_SCRIPT_URL
+
+// Weekly captain rule. The admin opens a window whenever he wants, every team picks one
+// player from its own squad, and when he closes it the picks are locked in. A team that
+// did not pick keeps its previous captain. `weeks` is the permanent history.
+//   picks: { teamId: { player, club, at } }            (only while the window is open)
+//   weeks: [{ week, openedAt, lockedAt, captains: { teamId: { player, club, carried } } }]
+let captain = blankCaptain()
+function blankCaptain() { return { open: false, week: 0, openedAt: null, picks: {}, weeks: [] } }
 
 function blankAuction() {
   return { status: "waiting", player: null, bid: 0, bidTeam: null, bidTeamName: null, result: null, setName: null, timerMax: CONFIG.TIMER_SECONDS }
@@ -230,11 +244,13 @@ function normalizePlayers(list) {
   list.forEach(function (r) {
     const name = String(r.name || "").trim()
     if (!name) return
-    if (seen.has(key(name))) { warnings.push("Duplicate skipped: " + name + " (" + (r.team || "?") + ")"); return }
-    seen.add(key(name))
+    const club = clubCode(r.team)
+    // Same name in two different clubs is two players (e.g. the two Tom Rogers)
+    const seenKey = key(name) + "|" + club
+    if (seen.has(seenKey)) { warnings.push("Duplicate skipped: " + name + " (" + (r.team || "?") + ")"); return }
+    seen.add(seenKey)
     let set = setForRole(r.role)
     if (!set) { warnings.push('Role "' + (r.role || "") + '" for ' + name + " → put in " + CONFIG.UNKNOWN_ROLE_SET); set = CONFIG.UNKNOWN_ROLE_SET }
-    const club = clubCode(r.team)
     if (!club) warnings.push('Unknown team "' + (r.team || "") + '" for ' + name)
     const country = String(r.country || "").trim()
     out.push({
@@ -332,6 +348,7 @@ function snapshot() {
     soldHistory: soldHistory,
     tradeNominations: tradeNominations,
     unsoldNames: unsoldNames,
+    captain: captain,
     savedAt: new Date().toISOString()
   }
 }
@@ -364,7 +381,12 @@ async function loadData() {
   soldHistory = data.soldHistory || []
   tradeNominations = data.tradeNominations || {}
   unsoldNames = data.unsoldNames || []
-  console.log("✅ Loaded saved auction (" + soldHistory.length + " sales, " + unsoldNames.length + " unsold)")
+  if (data.captain) {
+    captain = Object.assign(blankCaptain(), data.captain)
+    captain.picks = captain.picks || {}
+    captain.weeks = captain.weeks || []
+  }
+  console.log("✅ Loaded saved auction (" + soldHistory.length + " sales, " + unsoldNames.length + " unsold, " + captain.weeks.length + " captain weeks)")
 }
 
 // ─── GOOGLE APPS SCRIPT (write results back to the sheet) ────────────
@@ -426,24 +448,96 @@ function syncSheet(name, teamId, amount, status) {
   syncSummary()
 }
 
-// ─── FANTASY POINTS (optional) ───────────────────────────────────────
+// ─── FANTASY POINTS (calculated in the Google Sheet) ─────────────────
+// PlayerPoints tab: Player | Club | Owner | Cricinfo name | Matches | Base points
+// TeamTotals tab:   Team | Players | Base points | Captain bonus | Total points | Captain (latest)
+function num(v) { const n = parseFloat(String(v == null ? "" : v).replace(/,/g, "")); return isNaN(n) ? null : n }
+
 let pointsCache = { at: 0, points: {} }
 async function getPlayerPoints() {
   const P = CONFIG.POINTS
-  if (!P.SHEET_ID || !P.GID) return {}
+  if (!P.SHEET_ID || !P.PLAYER_GID) return {}
   if (Date.now() - pointsCache.at < P.CACHE_SECONDS * 1000) return pointsCache.points
-  const csv = await fetchCSV(P.SHEET_ID, P.GID)
-  if (!csv) return pointsCache.points
-  const points = {}
-  csv.split("\n").forEach(function (row) {
-    const c = parseCSVRow(row)
-    const name = (c[P.NAME_COL] || "").trim()
-    const val = parseFloat(c[P.POINTS_COL])
-    if (!name || isNaN(val) || clubs[name.toUpperCase()]) return
-    points[key(name)] = val
+  const csv = await fetchCSV(P.SHEET_ID, P.PLAYER_GID)
+  if (!csv || csv.trim().charAt(0) === "<") return pointsCache.points
+  const rows = parseCSV(csv).slice(1)
+  const points = {}, seenName = {}
+  rows.forEach(function (c) {
+    const name = String(c[0] || "").trim(), val = num(c[5])
+    if (!name || val === null) return
+    const code = clubCode(c[1])
+    points[key(name) + "|" + code] = val          // exact: name + club
+    seenName[key(name)] = (seenName[key(name)] || 0) + 1
+    points[key(name)] = val                        // fallback: name only
   })
+  // A name used by two players (two Tom Rogers) must never fall back to the wrong one
+  Object.keys(seenName).forEach(function (k) { if (seenName[k] > 1) delete points[k] })
   pointsCache = { at: Date.now(), points: points }
   return points
+}
+
+let totalsCache = { at: 0, totals: {} }
+async function getTeamTotals() {
+  const P = CONFIG.POINTS
+  if (!P.SHEET_ID || !P.TEAM_GID) return {}
+  if (Date.now() - totalsCache.at < P.CACHE_SECONDS * 1000) return totalsCache.totals
+  const csv = await fetchCSV(P.SHEET_ID, P.TEAM_GID)
+  if (!csv || csv.trim().charAt(0) === "<") return totalsCache.totals
+  const totals = {}
+  parseCSV(csv).slice(1).forEach(function (c) {
+    const name = String(c[0] || "").trim(), total = num(c[4])
+    if (!name || total === null) return
+    totals[key(name)] = { base: num(c[2]) || 0, bonus: num(c[3]) || 0, total: total }
+  })
+  totalsCache = { at: Date.now(), totals: totals }
+  return totals
+}
+
+// ─── WEEKLY CAPTAIN ──────────────────────────────────────────────────
+function lastWeek() { return captain.weeks.length ? captain.weeks[captain.weeks.length - 1] : null }
+// club is optional but needed when a team owns two players with the same name (the two Tom Rogers)
+function squadEntryOf(teamId, name, club) {
+  const ts = teamState[teamId]
+  if (!ts) return null
+  const same = ts.players.filter(function (p) { return key(p.name) === key(name) })
+  if (same.length > 1 && club) return same.find(function (p) { return p.club === club }) || null
+  return same[0] || null
+}
+// { teamId: playerName } for the captains locked in at the last close
+function currentCaptainNames() {
+  const out = {}, w = lastWeek()
+  if (w) Object.keys(w.captains).forEach(function (id) { out[id] = w.captains[id].player })
+  return out
+}
+// { teamId: { player, club, carried } }, used to show the C badge on squads
+function currentCaptainInfo() {
+  const out = {}, w = lastWeek()
+  if (w) Object.keys(w.captains).forEach(function (id) { out[id] = w.captains[id] })
+  return out
+}
+function isCurrentCaptain(teamId, playerName, club) {
+  const w = lastWeek()
+  const c = w && w.captains[teamId]
+  return !!c && key(c.player) === key(playerName) && (!club || !c.club || c.club === club)
+}
+function captainStatus() {
+  return { open: captain.open, week: captain.week, openedAt: captain.openedAt, submitted: Object.keys(captain.picks) }
+}
+function publicHistory() {
+  return captain.weeks.map(function (w) {
+    return { week: w.week, openedAt: w.openedAt, lockedAt: w.lockedAt, captains: w.captains }
+  }).reverse()
+}
+function syncCaptains(week) {
+  const rows = []
+  Object.keys(week.captains).forEach(function (id) {
+    const c = week.captains[id]
+    rows.push({ team: teams[id].name, captain: c.player, club: clubs[c.club] ? clubs[c.club].name : "", carried: !!c.carried })
+  })
+  callScript("updateCaptains", { week: week.week, openedAt: week.openedAt, lockedAt: week.lockedAt, rows: rows })
+}
+function broadcastCaptain() {
+  io.emit("captainUpdate", captainStatus())
 }
 
 // ─── AUCTION ENGINE ──────────────────────────────────────────────────
@@ -566,8 +660,10 @@ app.post("/trade/nominate", requireTeam, function (req, res) {
   const teamId = req.teamId
   const existing = tradeNominations[teamId]
   if (existing && existing.status === "pending") return res.json({ error: "You already have a pending nomination" })
-  const p = teamState[teamId].players.find(function (x) { return key(x.name) === key(req.body.playerName) })
+  const p = teamState[teamId].players.find(function (x) { return key(x.name) === key(req.body.playerName) && (!req.body.club || x.club === req.body.club) })
   if (!p) return res.json({ error: "Player not in your squad" })
+  if (isCurrentCaptain(teamId, p.name, p.club)) return res.json({ error: p.name + " is your current captain and cannot be traded until the next captain window closes" })
+  if (captain.open && captain.picks[teamId] && key(captain.picks[teamId].player) === key(p.name) && captain.picks[teamId].club === p.club) return res.json({ error: p.name + " is your captain pick for this window and cannot be traded" })
   tradeNominations[teamId] = {
     teamId: teamId,
     teamName: teams[teamId].name,
@@ -590,6 +686,118 @@ app.post("/trade/nominate", requireTeam, function (req, res) {
 app.post("/trade/cancel", requireTeam, function (req, res) {
   const n = tradeNominations[req.teamId]
   if (n && n.status === "pending") { delete tradeNominations[req.teamId]; saveData(); io.emit("tradesUpdate") }
+  res.json({ success: true })
+})
+
+// ─── CAPTAIN (team side) ─────────────────────────────────────────────
+app.get("/captain", requireTeam, function (req, res) {
+  res.render("captain", { team: publicTeams[req.teamId], teamId: req.teamId })
+})
+
+// Other teams' picks stay hidden while the window is open; only who has submitted is shown
+app.get("/api/captain", requireTeam, function (req, res) {
+  const id = req.teamId
+  const w = lastWeek()
+  const mine = captain.picks[id] || null
+  const cur = w && w.captains[id] ? w.captains[id] : null
+  res.json({
+    open: captain.open, week: captain.week, openedAt: captain.openedAt,
+    squad: teamState[id].players.map(function (p) { return { name: p.name, role: p.role, club: p.club, country: p.country, nationality: p.nationality } }),
+    myPick: mine ? { player: mine.player, club: mine.club } : null,
+    current: cur ? { week: w.week, player: cur.player, club: cur.club, carried: !!cur.carried } : null,
+    submitted: Object.keys(captain.picks),
+    history: publicHistory()
+  })
+})
+
+app.post("/captain/pick", requireTeam, function (req, res) {
+  if (!captain.open) return res.json({ error: "The captain window is closed" })
+  const p = squadEntryOf(req.teamId, req.body.playerName, req.body.club)
+  if (!p) return res.json({ error: "That player is not in your squad" })
+  const first = !captain.picks[req.teamId]
+  captain.picks[req.teamId] = { player: p.name, club: p.club, at: new Date().toISOString() }
+  saveData()
+  broadcastCaptain()
+  io.emit("systemMessage", "⭐ " + teams[req.teamId].name + (first ? " has picked a captain" : " changed their captain pick"))
+  res.json({ success: true, player: p.name })
+})
+
+// ─── CAPTAIN (admin side) ────────────────────────────────────────────
+app.get("/admin/captain/status", requireAdmin, function (req, res) {
+  const w = lastWeek()
+  res.json({
+    open: captain.open, week: captain.week, openedAt: captain.openedAt,
+    picks: captain.picks,
+    current: w ? w.captains : {},
+    currentWeek: w ? w.week : null,
+    teams: Object.keys(teams).map(function (id) {
+      return { id: id, name: teams[id].name, squad: teamState[id].players.map(function (p) { return { name: p.name, club: p.club } }) }
+    }),
+    history: publicHistory()
+  })
+})
+
+app.post("/admin/captain/open", requireAdmin, function (req, res) {
+  if (captain.open) return res.json({ error: "A captain window is already open" })
+  const prev = lastWeek()
+  captain.open = true
+  captain.week = (prev ? prev.week : 0) + 1
+  captain.openedAt = new Date().toISOString()
+  captain.picks = {}
+  saveData()
+  broadcastCaptain()
+  io.emit("systemMessage", "⭐ Captain window is OPEN for week " + captain.week + ". Pick your captain on the Captain tab.")
+  res.json({ success: true, week: captain.week })
+})
+
+// Locks the picks. A team with no valid pick keeps its previous captain.
+app.post("/admin/captain/close", requireAdmin, function (req, res) {
+  if (!captain.open) return res.json({ error: "No captain window is open" })
+  const prev = lastWeek()
+  const captains = {}, carried = [], without = []
+  Object.keys(teams).forEach(function (id) {
+    const pick = captain.picks[id]
+    const prevC = prev && prev.captains[id]
+    if (pick && squadEntryOf(id, pick.player, pick.club)) {
+      captains[id] = { player: pick.player, club: pick.club, carried: false }
+    } else if (prevC && squadEntryOf(id, prevC.player, prevC.club)) {
+      captains[id] = { player: prevC.player, club: prevC.club, carried: true }
+      carried.push(teams[id].name)
+    } else {
+      without.push(teams[id].name)
+    }
+  })
+  const week = { week: captain.week, openedAt: captain.openedAt, lockedAt: new Date().toISOString(), captains: captains }
+  captain.weeks.push(week)
+  captain.open = false
+  captain.picks = {}
+  saveData()
+  syncCaptains(week)
+  broadcastCaptain()
+  io.emit("systemMessage", "⭐ Captains are locked for week " + week.week)
+  res.json({ success: true, week: week.week, carried: carried, without: without })
+})
+
+// Throw away the open window (nothing is locked, the week number is not used up)
+app.post("/admin/captain/cancel", requireAdmin, function (req, res) {
+  if (!captain.open) return res.json({ error: "No captain window is open" })
+  captain.open = false
+  captain.picks = {}
+  saveData()
+  broadcastCaptain()
+  io.emit("systemMessage", "Captain window cancelled")
+  res.json({ success: true })
+})
+
+// Admin picks for a team while the window is open
+app.post("/admin/captain/set", requireAdmin, function (req, res) {
+  if (!captain.open) return res.json({ error: "Open a captain window first" })
+  if (!teams[req.body.teamId]) return res.json({ error: "Team not found" })
+  const p = squadEntryOf(req.body.teamId, req.body.playerName, req.body.club)
+  if (!p) return res.json({ error: "That player is not in the team's squad" })
+  captain.picks[req.body.teamId] = { player: p.name, club: p.club, at: new Date().toISOString(), byAdmin: true }
+  saveData()
+  broadcastCaptain()
   res.json({ success: true })
 })
 
@@ -740,6 +948,7 @@ app.post("/admin/reset-auction", requireAdmin, function (req, res) {
   soldHistory = []
   tradeNominations = {}
   unsoldNames = []
+  captain = blankCaptain()
   currentSet = null
   currentPlayerIndex = -1
   auction = blankAuction()
@@ -768,7 +977,7 @@ app.post("/admin/manual-correction", requireAdmin, function (req, res) {
     if (isNaN(purse) || purse < 0) return res.json({ error: "Enter a valid purse" })
     ts.purse = purse
   } else if (b.action === "remove-player") {
-    const idx = ts.players.findIndex(function (p) { return key(p.name) === key(b.playerName) })
+    const idx = ts.players.findIndex(function (p) { return key(p.name) === key(b.playerName) && (!b.playerClub || p.club === b.playerClub) })
     if (idx === -1) return res.json({ error: "Player not in this team" })
     const p = ts.players.splice(idx, 1)[0]
     ts.purse += p.soldFor || 0
@@ -777,10 +986,10 @@ app.post("/admin/manual-correction", requireAdmin, function (req, res) {
   } else if (b.action === "add-player") {
     const name = String(b.playerName || "").trim()
     if (!name) return res.json({ error: "Enter a player name" })
-    const owner = findOwner(name)
+    const owner = findOwner(name, b.playerClub)
     if (owner) return res.json({ error: name + " already belongs to " + teams[owner].name })
     const amt = Math.max(0, parseInt(b.playerAmt, 10) || 0)
-    const pool = findPoolPlayer(name)
+    const pool = findPoolPlayer(name, b.playerClub) || findPoolPlayer(name)
     let entry
     if (pool) entry = squadEntry(pool, amt)
     else {
@@ -812,8 +1021,9 @@ app.post("/admin/trade-player", requireAdmin, function (req, res) {
   const from = teamState[fromTeam], to = teamState[toTeam]
   if (!from || !to) return res.json({ error: "Pick both teams" })
   if (fromTeam === toTeam) return res.json({ error: "From and To must be different teams" })
-  const idx = from.players.findIndex(function (p) { return key(p.name) === key(req.body.playerName) })
+  const idx = from.players.findIndex(function (p) { return key(p.name) === key(req.body.playerName) && (!req.body.club || p.club === req.body.club) })
   if (idx === -1) return res.json({ error: "Player not found in " + teams[fromTeam].name })
+  if (isCurrentCaptain(fromTeam, from.players[idx].name, from.players[idx].club)) return res.json({ error: from.players[idx].name + " is the current captain of " + teams[fromTeam].name + ". Open a captain window and change the captain first." })
   const amt = Math.max(0, parseInt(req.body.tradeAmt, 10) || 0)
 
   const p = from.players.splice(idx, 1)[0]
@@ -857,8 +1067,8 @@ app.post("/admin/trade-decision", requireAdmin, function (req, res) {
 app.get("/api/player-points", async function (req, res) {
   try {
     const points = await getPlayerPoints()
-    res.json({ points: points, count: Object.keys(points).length })
-  } catch (e) { res.json({ points: {}, error: e.message }) }
+    res.json({ points: points, captains: currentCaptainInfo(), count: Object.keys(points).length })
+  } catch (e) { res.json({ points: {}, captains: currentCaptainInfo(), error: e.message }) }
 })
 
 app.get("/api/team-state", function (req, res) {
@@ -869,16 +1079,33 @@ app.get("/api/team-state", function (req, res) {
   res.json(state)
 })
 
+// Points for one squad player: exact name + club first, then name only
+function playerPts(points, p) {
+  const k = key(p.name)
+  const v = points[k + "|" + (p.club || "")]
+  return typeof v === "number" ? v : (typeof points[k] === "number" ? points[k] : 0)
+}
+
+// Team numbers come from the sheet's TeamTotals tab (base + captain bonus). If that tab cannot be
+// read, base points are added up from PlayerPoints and the bonus shows as 0.
 app.get("/api/leaderboard", async function (req, res) {
-  let points = {}
+  let points = {}, totals = {}
   try { points = await getPlayerPoints() } catch (e) {}
-  const hasPoints = Object.keys(points).length > 0
+  try { totals = await getTeamTotals() } catch (e) {}
+  const hasPoints = Object.keys(totals).length > 0 || Object.keys(points).length > 0
+  const caps = currentCaptainNames()
   const rows = Object.keys(teams).map(function (id) {
     const ts = teamState[id]
-    const total = ts.players.reduce(function (s, p) { return s + (points[key(p.name)] || 0) }, 0)
+    const t = totals[key(teams[id].name)]
+    const sum = ts.players.reduce(function (s, p) { return s + playerPts(points, p) }, 0)
+    const base = t ? t.base : sum
+    const bonus = t ? t.bonus : 0
+    const total = t ? t.total : sum
     return {
       id: id, name: teams[id].name, short: teams[id].short, color: teams[id].color,
-      points: Math.round(total * 100) / 100, purse: ts.purse, playerCount: ts.players.length, overseas: ts.overseas
+      base: Math.round(base * 100) / 100, bonus: Math.round(bonus * 100) / 100,
+      points: Math.round(total * 100) / 100, captain: caps[id] || null,
+      purse: ts.purse, playerCount: ts.players.length, overseas: ts.overseas
     }
   }).sort(function (a, b) { return (b.points - a.points) || (b.playerCount - a.playerCount) || (b.purse - a.purse) })
   const top = rows.length ? rows[0].points : 0
