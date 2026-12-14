@@ -19,8 +19,12 @@
     <a class="tab <%= locals.active === 'auction' ? 'active' : '' %>" href="/dashboard">⚡ Auction</a>
     <a class="tab <%= locals.active === 'squad' ? 'active' : '' %>" href="/myteam">👥 My Squad</a>
     <a class="tab <%= locals.active === 'all' ? 'active' : '' %>" href="/allteams">🏟 All Teams</a>
+    <a class="tab <%= locals.active === 'captain' ? 'active' : '' %>" href="/captain">⭐ Captain</a>
     <a class="tab <%= locals.active === 'trade' ? 'active' : '' %>" href="/trade">🔄 Trade</a>
     <a class="tab <%= locals.active === 'ranks' ? 'active' : '' %>" href="/leaderboard">🏆 Ranks</a>
   </nav>
+  <% if (locals.captainOpen && locals.active !== 'captain') { %>
+  <a href="/captain" style="display:block;text-align:center;padding:8px 12px;background:rgba(251,191,36,.12);border-top:1px solid rgba(251,191,36,.35);color:#fbbf24;font-size:13px;font-weight:600;text-decoration:none">⭐ The captain window is OPEN. Tap here to pick your captain.</a>
+  <% } %>
   <% } %>
 </header>
