@@ -33,12 +33,14 @@ module.exports = {
   },
   UNKNOWN_ROLE_SET: "All-Rounders",         // where players with role "Unknown" go
 
-  // ── Fantasy points (optional, connect later) ──
+  // ── Fantasy points ──
+  // Everything is calculated inside the Google Sheet "Copy of BBL 2026":
+  //   PlayerPoints tab = base points per player, TeamTotals tab = base + captain bonus per team.
+  // The sheet must be shared "Anyone with the link can view".
   POINTS: {
-    SHEET_ID: process.env.POINTS_SHEET_ID || "",
-    GID: process.env.POINTS_GID || "",
-    NAME_COL: 1,
-    POINTS_COL: 20,
+    SHEET_ID: process.env.POINTS_SHEET_ID || "1cLWlSHU_dqtr3F30PiOFUDlyn84oc2pXrE1H4x1XQls",
+    PLAYER_GID: process.env.POINTS_PLAYER_GID || "300005",   // PlayerPoints tab
+    TEAM_GID: process.env.POINTS_TEAM_GID || "300008",       // TeamTotals tab
     CACHE_SECONDS: 60
   },
 
