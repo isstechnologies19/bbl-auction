@@ -778,6 +778,27 @@ app.post("/admin/captain/close", requireAdmin, function (req, res) {
   res.json({ success: true, week: week.week, carried: carried, without: without })
 })
 
+// Undo the last lock: take the last week out of the history and reopen its window with the
+// same picks. Close it again to lock it, or Cancel it to go back to the previous captains.
+app.post("/admin/captain/revert", requireAdmin, function (req, res) {
+  if (captain.open) return res.json({ error: "A window is open. Close or cancel it first, then undo the last lock" })
+  const w = captain.weeks.pop()
+  if (!w) return res.json({ error: "There is no locked week to undo" })
+  captain.open = true
+  captain.week = w.week
+  captain.openedAt = w.openedAt
+  captain.picks = {}
+  Object.keys(w.captains).forEach(function (id) {
+    const c = w.captains[id]
+    if (!c.carried) captain.picks[id] = { player: c.player, club: c.club, at: w.lockedAt }
+  })
+  saveData()
+  callScript("removeCaptains", { week: w.week })
+  broadcastCaptain()
+  io.emit("systemMessage", "⭐ The captain lock for week " + w.week + " was undone. The window is open again.")
+  res.json({ success: true, week: w.week })
+})
+
 // Throw away the open window (nothing is locked, the week number is not used up)
 app.post("/admin/captain/cancel", requireAdmin, function (req, res) {
   if (!captain.open) return res.json({ error: "No captain window is open" })
