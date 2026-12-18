@@ -28,7 +28,7 @@ module.exports = {
   // Base price: a number means Lakhs (50 = ₹50 L). You can also type "1.5 Cr".
   PLAYERS: {
     SOURCE: "sheet",                        // "sheet" = read the sheet directly, "script" = ask the Apps Script
-    SHEET_ID: process.env.PLAYERS_SHEET_ID || "1qnBVVTMTe4dwI2Ijo8JUTlLy-25zG_QdycdTJkJb36k",
+    SHEET_ID: process.env.PLAYERS_SHEET_ID || "1cLWlSHU_dqtr3F30PiOFUDlyn84oc2pXrE1H4x1XQls",
     GID: process.env.PLAYERS_GID || "2034327622"
   },
   UNKNOWN_ROLE_SET: "All-Rounders",         // where players with role "Unknown" go
