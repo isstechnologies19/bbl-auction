@@ -444,6 +444,10 @@ function syncSummary() {
 
 // status: "sold" | "unsold" | "available"
 function syncSheet(name, teamId, amount, status) {
+    // The Apps Script finds a player row by name only. When two players share a name (the two Tom Rogers),
+  // do not touch the sheet row, because it could change the wrong one. The sheet is edited by hand for these.
+  const sameName = POOL.filter(function (p) { return key(p.name) === key(name) }).length
+  if (sameName > 1) { syncSummary(); return }
   callScript("updatePlayer", { name: name, soldTo: teamId && teams[teamId] ? teams[teamId].name : "", amount: amount || 0, status: status })
   syncSummary()
 }
@@ -1003,12 +1007,16 @@ app.post("/admin/manual-correction", requireAdmin, function (req, res) {
     const p = ts.players.splice(idx, 1)[0]
     ts.purse += p.soldFor || 0
     setUnsold(p.name, false)
-    syncSheet(p.name, null, 0, "available")
+        // If another team still owns this player, leave the sheet row alone
+    if (findOwner(p.name, p.club)) syncSummary()
+    else syncSheet(p.name, null, 0, "available")
   } else if (b.action === "add-player") {
+        // The same player may belong to more than one team. Only block adding him twice to the same team.
+    const dup = ts.players.some(function (p) { return key(p.name) === key(name) && (!b.playerClub || !p.club || p.club === b.playerClub) })
+    if (dup) return res.json({ error: name + " is already in " + teams[b.teamId].name })
+    const sharedWith = findOwner(name, b.playerClub)
     const name = String(b.playerName || "").trim()
     if (!name) return res.json({ error: "Enter a player name" })
-    const owner = findOwner(name, b.playerClub)
-    if (owner) return res.json({ error: name + " already belongs to " + teams[owner].name })
     const amt = Math.max(0, parseInt(b.playerAmt, 10) || 0)
     const pool = findPoolPlayer(name, b.playerClub) || findPoolPlayer(name)
     let entry
@@ -1024,7 +1032,9 @@ app.post("/admin/manual-correction", requireAdmin, function (req, res) {
     ts.players.push(entry)
     ts.purse -= amt
     setUnsold(entry.name, false)
-    syncSheet(entry.name, b.teamId, amt, "sold")
+        // A shared player already has a row per team in the sheet, so do not overwrite the first row's "Sold To"
+    if (sharedWith) syncSummary()
+    else syncSheet(entry.name, b.teamId, amt, "sold")
   } else {
     return res.json({ error: "Unknown action" })
   }
