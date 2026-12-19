@@ -326,8 +326,7 @@ async function getState(force){
 function playerOptions(list, placeholder){
   if (!list.length) return '<option value="">— No players —</option>'
   return (placeholder ? '<option value="">' + placeholder + '</option>' : "") + list.map(function(p){
-    return '<option value="' + esc(p.name) + '">' + esc(p.name) + " (" + esc(p.role) + ") — " + fmt(p.soldFor) + '</option>'
-  }).join("")
+    return '<option value="' + esc(p.name) + '" data-club="' + esc(p.club || "") + '">' + esc(p.name) + (p.club ? " [" + esc(p.club) + "]" : "") + " (" + esc(p.role) + ") | " + fmt(p.soldFor) + '</option>'  }).join("")
 }
 async function fillRemove(){ var s = await getState(); var t = s[$("remTeam").value]; $("remPlayer").innerHTML = playerOptions(t ? t.players : []) }
 async function fillTrade(){ var s = await getState(); var t = s[$("trFrom").value]; $("trPlayer").innerHTML = playerOptions(t ? t.players : [], "— Select player —") }
@@ -349,9 +348,10 @@ $("btnPurse").onclick = async function(){
 $("btnRemove").onclick = async function(){
   var name = $("remPlayer").value
   if (!name) return showToast("Select a player", "err")
-  if (!confirm("Remove " + name + "? Their price is refunded and they return to the queue.")) return
-  done(await post("/admin/manual-correction", { action: "remove-player", teamId: $("remTeam").value, playerName: name }), "✅ Removed & refunded", true)
-}
+    var remOpt = $("remPlayer").selectedOptions[0], remClub = remOpt ? (remOpt.getAttribute("data-club") || "") : ""
+  if (!confirm("Remove " + name + (remClub ? " (" + remClub + ")" : "") + "? Their price is refunded and they return to the queue.")) return
+  done(await post("/admin/manual-correction", { action: "remove-player", teamId: $("remTeam").value, playerName: name, playerClub: remClub }), "✅ Removed & refunded", true)
+  }
 $("btnAdd").onclick = async function(){
   var name = $("addName").value.trim()
   if (!name) return showToast("Enter a player name", "err")
@@ -366,9 +366,10 @@ $("btnTrade").onclick = async function(){
   if (!name) return showToast("Select a player", "err")
   if (from === to) return showToast("From and To must be different", "err")
   var lakhs = parseFloat($("trLakhs").value) || 0
-  if (!confirm("Trade " + name + " to " + TEAMS[to].name + " for " + fmt(lakhs * 1e5) + "?")) return
-  done(await post("/admin/trade-player", { fromTeam: from, toTeam: to, playerName: name, tradeAmt: Math.round(lakhs * 1e5) }), "✅ Trade done", true)
-}
+    var trOpt = $("trPlayer").selectedOptions[0], trClub = trOpt ? (trOpt.getAttribute("data-club") || "") : ""
+  if (!confirm("Trade " + name + (trClub ? " (" + trClub + ")" : "") + " to " + TEAMS[to].name + " for " + fmt(lakhs * 1e5) + "?")) return
+  done(await post("/admin/trade-player", { fromTeam: from, toTeam: to, playerName: name, club: trClub, tradeAmt: Math.round(lakhs * 1e5) }), "✅ Trade done", true)
+  }
 
 // ── Trade nominations ──
 function nomCard(n){
