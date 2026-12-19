@@ -108,6 +108,7 @@ let sets = {}
 let soldHistory = []
 let tradeNominations = {}
 let unsoldNames = []
+let replacements = []   // log of swaps: { at, teamId, team, out, outClub, in, inClub }
 let currentSet = null
 let currentPlayerIndex = -1
 let auction = blankAuction()
@@ -349,6 +350,7 @@ function snapshot() {
     tradeNominations: tradeNominations,
     unsoldNames: unsoldNames,
     captain: captain,
+    replacements: replacements,
     savedAt: new Date().toISOString()
   }
 }
@@ -381,6 +383,7 @@ async function loadData() {
   soldHistory = data.soldHistory || []
   tradeNominations = data.tradeNominations || {}
   unsoldNames = data.unsoldNames || []
+  replacements = data.replacements || []
   if (data.captain) {
     captain = Object.assign(blankCaptain(), data.captain)
     captain.picks = captain.picks || {}
@@ -973,6 +976,7 @@ app.post("/admin/reset-auction", requireAdmin, function (req, res) {
   soldHistory = []
   tradeNominations = {}
   unsoldNames = []
+  replacements = []
   captain = blankCaptain()
   currentSet = null
   currentPlayerIndex = -1
@@ -1045,6 +1049,66 @@ app.post("/admin/manual-correction", requireAdmin, function (req, res) {
   saveData()
   syncSummary()
   res.json({ success: true })
+})
+
+// Replace a player with another one (injury or swap). The swap counts from the moment the admin presses
+// the button. No purse change: the new player takes the old player's price. The sheet's Replacements tab
+// gets a row, and the sheet then splits the points by period.
+app.post("/admin/replace-player", requireAdmin, function (req, res) {
+  const b = req.body
+  const ts = teamState[b.teamId]
+  if (!ts) return res.json({ error: "Team not found" })
+  const outName = String(b.outName || "").trim(), inName = String(b.inName || "").trim()
+  if (!outName) return res.json({ error: "Pick the player going out" })
+  if (!inName) return res.json({ error: "Enter the replacement player" })
+  const idx = ts.players.findIndex(function (p) { return key(p.name) === key(outName) && (!b.outClub || p.club === b.outClub) })
+  if (idx === -1) return res.json({ error: outName + " is not in " + teams[b.teamId].name })
+  const out = ts.players[idx]
+  if (!clubs[out.club]) return res.json({ error: outName + " has no club set, so the sheet cannot match him. Remove him and add him again with his club." })
+  const inClub = clubs[b.inClub] ? b.inClub : ""
+  if (!inClub) return res.json({ error: "Pick the club of the replacement player" })
+  if (ts.players.some(function (p) { return key(p.name) === key(inName) && p.club === inClub })) return res.json({ error: inName + " is already in " + teams[b.teamId].name })
+
+  const pool = findPoolPlayer(inName, inClub)
+  let entry
+  if (pool) entry = squadEntry(pool, out.soldFor || 0)
+  else {
+    const country = String(b.inCountry || "Australia").trim() || "Australia"
+    entry = {
+      name: inName, role: b.inRole || "Batter", country: country,
+      nationality: country.toLowerCase() === "australia" ? "Australian" : "Overseas",
+      club: inClub, soldFor: out.soldFor || 0
+    }
+  }
+  ts.players[idx] = entry
+  recount(ts)
+  setUnsold(entry.name, false)
+
+  // The outgoing player cannot stay a pending captain pick or a pending trade offer
+  const pk = captain.picks[b.teamId]
+  if (captain.open && pk && key(pk.player) === key(out.name) && pk.club === out.club) { delete captain.picks[b.teamId]; broadcastCaptain() }
+  const nom = tradeNominations[b.teamId]
+  if (nom && nom.status === "pending" && key(nom.playerName) === key(out.name)) { delete tradeNominations[b.teamId]; io.emit("tradesUpdate") }
+  const wasCaptain = isCurrentCaptain(b.teamId, out.name, out.club)
+
+  const at = new Date().toISOString()
+  replacements.push({ at: at, teamId: b.teamId, team: teams[b.teamId].name, out: out.name, outClub: out.club, in: entry.name, inClub: entry.club })
+  callScript("addReplacement", {
+    team: teams[b.teamId].name,
+    outName: out.name, outClub: clubs[out.club].name,
+    inName: entry.name, inClub: clubs[entry.club] ? clubs[entry.club].name : "",
+    effective: at, note: "Added from the website"
+  })
+  syncSetStatus()
+  io.emit("teamUpdate", teamState)
+  io.emit("systemMessage", "🔁 Replacement: " + out.name + " out, " + entry.name + " in for " + teams[b.teamId].name)
+  saveData()
+  syncSummary()
+  res.json({ success: true, at: at, wasCaptain: wasCaptain })
+})
+
+app.get("/admin/replacements", requireAdmin, function (req, res) {
+  res.json({ replacements: replacements.slice().reverse() })
 })
 
 app.post("/admin/trade-player", requireAdmin, function (req, res) {
