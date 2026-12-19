@@ -46,7 +46,7 @@ module.exports = {
 
   // Apps Script web-app URL (ends in /exec) — writes sales back to the sheet
   APPS_SCRIPT_URL: process.env.APPS_SCRIPT_URL || "https://script.google.com/macros/s/AKfycbxPwZz6B5qBGb9ae2aSNgvFgJJWLzYMZ2JpMgP0oXo7k1Alaebc0PxADzBiIEQuBQlY/exec",
-  SCRIPT_TOKEN: process.env.SCRIPT_TOKEN || "BBL2026_YourOwnRandomSecret_ChangeMe",   // must match TOKEN in the script
+  SCRIPT_TOKEN: process.env.SCRIPT_TOKEN || "bbl-secret-change-me",   // must match TOKEN in the script
 
   // ── Your friends' franchises ──
   teams: {
